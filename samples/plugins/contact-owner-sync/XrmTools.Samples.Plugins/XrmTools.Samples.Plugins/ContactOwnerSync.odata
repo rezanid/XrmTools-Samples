@@ -1,0 +1,114 @@
+# ContactOwnerSyncPlugin — Xrm Tools getting-started demo
+# Select a development environment in the Xrm Tools toolbar.
+# Deploy the synchronous Create and Update steps in PreOperation.
+# The Update step should filter on parentcustomerid.
+# Run requests individually. Steps 01–03 are setup checks you can do before recording.
+# Pick two Accounts owned by different users, then replace the GUIDs below.
+# Keep this document open and stay in the same environment to reuse captured responses.
+@newContact = {{$guid}}
+
+### 01 — Find candidate Accounts
+GET /accounts?$select=accountid,name,_ownerid_value&$top=20&$count=true
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 02 — Inspect Account A
+GET /accounts({{account1_id}})?$select=accountid,name&$expand=owninguser($select=fullname)
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 03 — Inspect Account B
+# Verify that its _ownerid_value differs from Account A's.
+GET /accounts({{account2_id}})?$select=accountid,name,_ownerid_value&$expand=owninguser($select=fullname)
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 04 — Create a Contact under Account A
+# The response includes contactid. Later requests reuse it through createContact.
+# The Contact's _ownerid_value should match Account A's.
+# @name createContact
+POST /contacts?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value
+Content-Type: application/json
+Prefer: return=representation, odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+{
+  "contactid": "{{newContact}}",
+  "firstname": "Alex",
+  "lastname": "Taylor - Xrm Tools Demo",
+  "parentcustomerid_account@odata.bind": "/accounts({{account1_id}})"
+}
+
+### 05 — Verify the Contact's parent and owner
+# Compare _parentcustomerid_value and _ownerid_value with step 02.
+GET /contacts({{createContact.response.body.$.contactid}})?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 06 — Switch the Contact's parent to Account B
+# If-Match: * makes this update-only.
+PATCH /contacts({{createContact.response.body.$.contactid}})
+Content-Type: application/json
+If-Match: *
+
+{
+  "parentcustomerid_account@odata.bind": "/accounts({{account2_id}})"
+}
+
+### 07 — Verify the owner changed to Account B's owner
+# Compare _parentcustomerid_value and _ownerid_value with step 03.
+GET /contacts({{createContact.response.body.$.contactid}})?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 08 — Switch back to Account A to generate a fresh trace
+# Enable tracing before sending. Use All to see a successful execution.
+PATCH /contacts({{createContact.response.body.$.contactid}})
+Content-Type: application/json
+If-Match: *
+
+{
+  "parentcustomerid_account@odata.bind": "/accounts({{account1_id}})"
+}
+
+### 09 — Verify the owner switched back to Account A's owner
+GET /contacts({{createContact.response.body.$.contactid}})?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 10 — Reproduce the plugin exception, then retest the fix
+# First send: deploy the deliberately throwing version and enable tracing.
+# Expect a failed POST. Inspect the exception in Plugin Trace Viewer and use Go to code.
+# Second send: remove the throw, redeploy, and send this same request again.
+# Expect 201 Created. That successful response supplies the ID for steps 11 and 13.
+# @name exceptionDemo
+POST /contacts?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value
+Content-Type: application/json
+Prefer: return=representation
+
+{
+  "firstname": "Jordan",
+  "lastname": "Morgan - Exception Demo",
+  "parentcustomerid_account@odata.bind": "/accounts({{account2_id}})"
+}
+
+### 11 — Verify the Contact created after the fix
+# Run after step 10 succeeds. Compare the parent and owner with step 03.
+GET /contacts({{exceptionDemo.response.body.$.contactid}})?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### 12 — Optional cleanup: Delete the first demo Contact
+DELETE /contacts({{createContact.response.body.$.contactid}})
+If-Match: *
+
+### 13 — Optional cleanup: Delete the Contact created after the fix
+DELETE /contacts({{exceptionDemo.response.body.$.contactid}})
+If-Match: *
+
+### Get all Contacts created by this demo
+# @name contactsList
+GET /contacts?$select=contactid,fullname,_ownerid_value,_parentcustomerid_value&$filter=contains(lastname,'Xrm Tools Demo') or contains(lastname,'Exception Demo')&$count=true
+Prefer: odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+### Delete all Contacts created by this demo
+DELETE /contacts({{contactsList.response.body.$.value[0].contactid}})
+
+### Get all plugin traces generated by this demo
+# @name plugintracelogsList
+#GET /plugintracelogs?$select=plugintracelogid,createdon,messageblock,exceptiondetails&$count=true
+
+### Delete the first plugin trace generated by this demo
+#DELETE /plugintracelogs({{plugintracelogsList.response.body.$.value[6].plugintracelogid}})

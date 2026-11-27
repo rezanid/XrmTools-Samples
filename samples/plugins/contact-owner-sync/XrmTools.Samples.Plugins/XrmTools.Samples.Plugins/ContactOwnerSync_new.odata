@@ -1,0 +1,71 @@
+# ContactOwnerSyncPlugin — owner sync smoke test
+# Select a development environment in the Xrm Tools toolbar.
+# Set account1_id and account2_id in that environment's profile.
+# Use two accounts with different owners.
+# Deploy synchronous PreOperation steps for Create and Update.
+# The Update step should filter on parentcustomerid.
+# Set plug-in tracing to All before step 05 if you want to show a successful trace.
+
+@cleanupDemoContacts = true
+
+### 01 — Capture Account A's owner
+# @name accountA
+# @assert status == 200
+# @assert body.$._ownerid_value != null
+GET /accounts({{account1_id}})?$select=accountid,name,_ownerid_value
+
+### 02 — Confirm Account B has a different owner
+# @name accountB
+# @assert status == 200
+# @assert body.$._ownerid_value != null
+# @assert body.$._ownerid_value != {{accountA.response.body.$._ownerid_value}}
+GET /accounts({{account2_id}})?$select=accountid,name,_ownerid_value
+
+### 03 — Create a Contact and verify it inherits Account A's owner
+# @name createContact
+# @assert status == 201
+# @assert body.$._parentcustomerid_value == {{accountA.response.body.$.accountid}}
+# @assert body.$._ownerid_value == {{accountA.response.body.$._ownerid_value}}
+POST /contacts?$select=contactid,fullname,_parentcustomerid_value,_ownerid_value
+Content-Type: application/json
+Prefer: return=representation, odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+{
+  "firstname": "Alex",
+  "lastname": "Taylor - Xrm Tools Demo",
+  "parentcustomerid_account@odata.bind": "/accounts({{account1_id}})"
+}
+
+### 04 — Switch to Account B and verify the new parent and owner
+# @assert status == 200
+# @assert body.$._parentcustomerid_value == {{accountB.response.body.$.accountid}}
+# @assert body.$._ownerid_value == {{accountB.response.body.$._ownerid_value}}
+PATCH /contacts({{createContact.response.body.$.contactid}})?$select=contactid,fullname,_parentcustomerid_value,_ownerid_value
+Content-Type: application/json
+If-Match: *
+Prefer: return=representation, odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+{
+  "parentcustomerid_account@odata.bind": "/accounts({{account2_id}})"
+}
+
+### 05 — Switch back to Account A, verify the owner, and generate a trace
+# @assert status == 200
+# @assert body.$._parentcustomerid_value == {{accountA.response.body.$.accountid}}
+# @assert body.$._ownerid_value == {{accountA.response.body.$._ownerid_value}}
+PATCH /contacts({{createContact.response.body.$.contactid}})?$select=contactid,fullname,_parentcustomerid_value,_ownerid_value
+Content-Type: application/json
+If-Match: *
+Prefer: return=representation, odata.include-annotations="OData.Community.Display.V1.FormattedValue"
+
+{
+  "parentcustomerid_account@odata.bind": "/accounts({{account1_id}})"
+}
+
+### 06 — Optional cleanup
+# Set cleanupDemoContacts to true before the run to delete the Contact at the end.
+# If the run stops early, use the Contact ID from the create response for manual cleanup.
+# @if "{{cleanupDemoContacts}}" == "true"
+# @assert status == 204
+DELETE /contacts({{createContact.response.body.$.contactid}})
+If-Match: *
